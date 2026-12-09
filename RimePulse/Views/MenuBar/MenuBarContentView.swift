@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// 菜单栏常驻弹窗：保持极简，仅提供状态概览与核心快捷操作
+/// 菜单栏常驻弹窗：保持极简，仅提供核心快捷操作
 struct MenuBarContentView: View {
     @Environment(DictWorkspaceStore.self) private var store
     @Environment(PulseStore.self) private var pulseStore
@@ -9,78 +9,40 @@ struct MenuBarContentView: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            // 顶部状态概览
-            HStack(spacing: 8) {
-                Image(systemName: "keyboard")
-                    .font(.title3)
-                    .foregroundStyle(Color.accentColor)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text("RimePulse")
-                        .font(.headline)
-                    Text(statusSubtitle)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-                Spacer()
-                Circle()
-                    .fill(settings.pulseEnabled ? Color.green : Color.secondary.opacity(0.4))
-                    .frame(width: 7, height: 7)
-                    .help(settings.pulseEnabled ? "新词捕获运行中" : "新词捕获已暂停")
+        VStack(spacing: 2) {
+            MenuBarRowButton("打开主窗口", systemImage: "macwindow") {
+                AppDelegate.activateMainApp()
+                openWindow(id: "main")
             }
-            .padding(.horizontal, 8)
-            .padding(.top, 4)
-            .padding(.bottom, 2)
+
+            MenuBarRowButton(
+                settings.pulseEnabled ? "暂停新词捕获" : "恢复新词捕获",
+                systemImage: settings.pulseEnabled ? "pause.circle" : "play.circle"
+            ) {
+                settings.pulseEnabled.toggle()
+                pulseStore.syncWatchersWithSettings()
+            }
+
+            MenuBarRowButton(
+                store.isDeploying ? "正在部署..." : "重新部署鼠须管",
+                systemImage: "bolt.circle",
+                shortcut: "⇧⌘R"
+            ) {
+                Task { await store.deploySquirrel() }
+            }
+            .disabled(store.isDeploying)
+
+            MenuBarSettingsRow()
 
             Divider()
+                .padding(.vertical, 4)
 
-            // 快捷操作列表
-            VStack(spacing: 2) {
-                MenuBarRowButton("打开主窗口", systemImage: "macwindow") {
-                    AppDelegate.activateMainApp()
-                    openWindow(id: "main")
-                }
-
-                MenuBarRowButton(
-                    settings.pulseEnabled ? "暂停新词捕获" : "恢复新词捕获",
-                    systemImage: settings.pulseEnabled ? "pause.circle" : "play.circle"
-                ) {
-                    settings.pulseEnabled.toggle()
-                    pulseStore.syncWatchersWithSettings()
-                }
-
-                MenuBarRowButton(
-                    store.isDeploying ? "正在部署..." : "重新部署鼠须管",
-                    systemImage: "bolt.circle",
-                    shortcut: "⇧⌘R"
-                ) {
-                    Task { await store.deploySquirrel() }
-                }
-                .disabled(store.isDeploying)
-
-                MenuBarSettingsRow()
-
-                Divider()
-                    .padding(.vertical, 4)
-
-                MenuBarRowButton("退出 RimePulse", systemImage: "power", shortcut: "⌘Q") {
-                    NSApp.terminate(nil)
-                }
+            MenuBarRowButton("退出 RimePulse", systemImage: "power", shortcut: "⌘Q") {
+                NSApp.terminate(nil)
             }
         }
         .padding(8)
-        .frame(width: 240)
-    }
-
-    private var statusSubtitle: String {
-        if let notice = pulseStore.statusNotice {
-            return notice
-        }
-        if let status = store.statusMessage {
-            return status
-        }
-        return settings.pulseEnabled ? "新词捕获运行中" : "已暂停捕获"
+        .frame(width: 220)
     }
 }
 
