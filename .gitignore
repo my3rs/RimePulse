@@ -1,0 +1,40 @@
+# macOS 系统文件
+.DS_Store
+._*
+.AppleDouble
+.LSOverride
+.Spotlight-V100
+.Trashes
+
+# Xcode 用户配置与构建产物
+xcuserdata/
+*.xcscmblueprint
+*.xccheckout
+*.moved-aside
+DerivedData/
+build/
+*.hmap
+*.ipa
+*.dSYM.zip
+*.dSYM
+*.app
+*.xcresult
+
+# Swift Package Manager
+.build/
+.swiftpm/
+
+# 运行时本地数据与日志
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.log
+.env
+Local.xcconfig
+
+# 编辑器与临时文件
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
