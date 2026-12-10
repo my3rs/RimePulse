@@ -42,7 +42,7 @@ struct SettingsView: View {
                 }
                 .tag(SettingsTab.ai)
         }
-        .frame(width: 540, height: 420)
+        .frame(width: 540, height: 470)
     }
 }
 
@@ -100,6 +100,40 @@ private struct GeneralSettingsTab: View {
                     Text("前 4 码").tag(4)
                     Text("前 6 码").tag(6)
                 }
+            }
+
+            Section("菜单栏面板") {
+                Toggle("启用菜单栏数据看板面板", isOn: $bindableSettings.menuBarPanelEnabled)
+
+                if settings.menuBarPanelEnabled {
+                    HStack(spacing: 10) {
+                        Text("背景通透度")
+                        Spacer()
+                        Text("深邃")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Slider(value: $bindableSettings.menuBarTranslucency, in: 0.20...0.85)
+                            .frame(width: 170)
+                        Text("极透")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Text("\(Int(round(settings.menuBarTranslucency * 100)))%")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .frame(width: 36, alignment: .trailing)
+                    }
+
+                    Stepper(
+                        "每日输入字数目标：\(settings.dailyCharGoal.formatted()) 字",
+                        value: $bindableSettings.dailyCharGoal,
+                        in: 500...30_000,
+                        step: 500
+                    )
+                }
+
+                Text("开启后点击菜单栏图标展示多标签可视化看板；关闭后退回经典极简快捷菜单。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
 
             Section("系统") {

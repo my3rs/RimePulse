@@ -69,6 +69,7 @@ final class DictWorkspaceStore {
     private var filterTask: Task<Void, Never>?
     private var indexTask: Task<Void, Never>?
     private var loadToken: UInt64 = 0
+    private var hasBootstrapped: Bool = false
 
     init(settings: AppSettings) {
         self.settings = settings
@@ -152,8 +153,16 @@ final class DictWorkspaceStore {
 
     // MARK: - 加载与切换
 
+    /// 幂等初始化词库目录与全库索引（避免主窗口与菜单栏重复触发冷启动扫描）
+    func ensureLoaded() async {
+        guard !hasBootstrapped else { return }
+        hasBootstrapped = true
+        await refreshDirectory()
+    }
+
     /// 扫描 Rime 目录并自动加载首个词库与参考码表
     func refreshDirectory() async {
+        hasBootstrapped = true
         isLoading = true
         errorMessage = nil
         let directoryURL = settings.rimeDirectoryURL
@@ -356,6 +365,29 @@ final class DictWorkspaceStore {
         }
 
         return results
+    }
+
+    /// 获取指定词库的词条规模与分组统计摘要（优先反映当前打开词库的未保存修改）
+    func dictSummary(for file: DictFileInfo) -> DictSummary? {
+        if selectedFile?.id == file.id, let currentDict {
+            switch currentDict.body {
+            case .normal(let entries):
+                return DictSummary(
+                    fileName: file.fileName,
+                    totalWordCount: entries.count,
+                    isGrouped: false,
+                    groups: []
+                )
+            case .grouped(let groups):
+                return DictSummary(
+                    fileName: file.fileName,
+                    totalWordCount: groups.reduce(0) { $0 + $1.words.count },
+                    isGrouped: true,
+                    groups: groups.map { DictSummary.GroupStat(name: $0.name, wordCount: $0.words.count) }
+                )
+            }
+        }
+        return dictIndex?.summary(forFileName: file.fileName)
     }
 
     /// 跳转到指定词库并可选定位到指定分组（供首页看板点击归属标签使用）

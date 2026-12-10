@@ -28,6 +28,25 @@ enum DashboardTimeRange: String, CaseIterable, Identifiable {
     }
 }
 
+/// 菜单栏看板「高频词词库占比」时间范围切换项（对标 1D / 1W / 1M / 1Y）
+enum MenuBarShareRange: String, CaseIterable, Identifiable {
+    case day = "1D"
+    case week = "1W"
+    case month = "1M"
+    case year = "1Y"
+
+    var id: String { rawValue }
+
+    var queryDays: Int {
+        switch self {
+        case .day: return 1
+        case .week: return 7
+        case .month: return 30
+        case .year: return 365
+        }
+    }
+}
+
 /// 高频未收录新词状态容器：协调双通道监听、SQLite 持久化、全词库过滤、首页看板统计与一键加词闭环
 @MainActor
 @Observable
@@ -50,6 +69,24 @@ final class PulseStore {
     private(set) var dailyInputMetrics: [DailyInputMetric] = []
     private(set) var todayHourlyMetrics: [HourlyInputMetric] = []
     private(set) var topFrequentWords: [FrequentWordStat] = []
+
+    /// 菜单栏数据看板聚合状态
+    var menuBarShareRange: MenuBarShareRange = .month {
+        didSet {
+            guard menuBarShareRange != oldValue else { return }
+            Task { await reloadMenuBarShareWords() }
+        }
+    }
+    private(set) var menuBarHorizon: InputHorizonOverview = InputHorizonOverview()
+    private(set) var menuBarTodaySummary: DashboardSummary = DashboardSummary()
+    private(set) var menuBarWeekSummary: DashboardSummary = DashboardSummary()
+    private(set) var menuBarCandidateSummary: CandidateStatusSummary = CandidateStatusSummary()
+    /// 近 32 周（224 天）按日输入序列（驱动热力图与近 30 天活跃率）
+    private(set) var menuBarHeatmapMetrics: [DailyInputMetric] = []
+    /// 近 7 天高频词（用于计算菜单栏总命中率及中/英文双环命中率）
+    private(set) var menuBarWeekTopWords: [FrequentWordStat] = []
+    /// 菜单栏占比条对应时间范围的高频词列表
+    private(set) var menuBarShareTopWords: [FrequentWordStat] = []
 
     /// 通道运行状态与权限状态
     private(set) var isEnglishTapRunning: Bool = false
@@ -81,6 +118,7 @@ final class PulseStore {
     private var speedTracker = InputSpeedTracker()
     /// 首页看板防抖刷新任务（避免高频打字时每次上屏重复查询 SQLite）
     private var dashboardReloadTask: Task<Void, Never>?
+    private var hasStarted: Bool = false
 
     init(settings: AppSettings, workspaceStore: DictWorkspaceStore) {
         self.settings = settings
@@ -91,8 +129,16 @@ final class PulseStore {
 
     // MARK: - 生命周期与监听控制
 
+    /// 幂等启动引擎（支持主窗口与菜单栏任一入口按需触发初始化）
+    func ensureStarted() async {
+        guard !hasStarted else { return }
+        hasStarted = true
+        await start()
+    }
+
     /// 启动引擎：加载历史候选数据、按需从历史日志回填看板、扫描 Rime 方案并启动双通道
     func start() async {
+        hasStarted = true
         refreshSchemas()
         if settings.dashboardStatsEnabled {
             await backfillDashboardFromCommitLogIfNeeded()
@@ -240,6 +286,61 @@ final class PulseStore {
             dailyStats = stats
             ignoredWords = ignored
             await reloadDashboard()
+            if settings.menuBarPanelEnabled {
+                await reloadMenuBarStats()
+            }
+        } catch {
+            statusNotice = error.localizedDescription
+        }
+    }
+
+    /// 刷新菜单栏多标签数据看板的全部聚合统计
+    func reloadMenuBarStats() async {
+        guard let frequencyStore else { return }
+        let threshold = settings.candidateThreshold
+        let shareDays = menuBarShareRange.queryDays
+
+        do {
+            async let candidateStatus = frequencyStore.fetchCandidateStatusSummary(minCount: threshold)
+            menuBarCandidateSummary = try await candidateStatus
+
+            guard settings.dashboardStatsEnabled else {
+                menuBarHorizon = InputHorizonOverview()
+                menuBarTodaySummary = DashboardSummary()
+                menuBarWeekSummary = DashboardSummary()
+                menuBarHeatmapMetrics = []
+                menuBarWeekTopWords = []
+                menuBarShareTopWords = []
+                return
+            }
+
+            async let horizon = frequencyStore.fetchInputHorizonOverview()
+            async let todaySummary = frequencyStore.fetchDashboardSummary(days: 1)
+            async let weekSummary = frequencyStore.fetchDashboardSummary(days: 7)
+            async let heatmap = frequencyStore.fetchDailyInputMetrics(days: 224)
+            async let weekWords = frequencyStore.fetchTopFrequentWords(days: 7, limit: 120)
+            async let shareWords = frequencyStore.fetchTopFrequentWords(days: shareDays, limit: 120)
+
+            menuBarHorizon = try await horizon
+            menuBarTodaySummary = try await todaySummary
+            menuBarWeekSummary = try await weekSummary
+            menuBarHeatmapMetrics = try await heatmap
+            menuBarWeekTopWords = try await weekWords
+            menuBarShareTopWords = try await shareWords
+        } catch {
+            statusNotice = error.localizedDescription
+        }
+    }
+
+    /// 单独刷新菜单栏占比色块条（切换 1D / 1W / 1M / 1Y 时快速响应）
+    func reloadMenuBarShareWords() async {
+        guard settings.dashboardStatsEnabled, let frequencyStore else {
+            menuBarShareTopWords = []
+            return
+        }
+        let shareDays = menuBarShareRange.queryDays
+        do {
+            menuBarShareTopWords = try await frequencyStore.fetchTopFrequentWords(days: shareDays, limit: 120)
         } catch {
             statusNotice = error.localizedDescription
         }
@@ -280,6 +381,12 @@ final class PulseStore {
             dailyInputMetrics = []
             todayHourlyMetrics = []
             topFrequentWords = []
+            menuBarHorizon = InputHorizonOverview()
+            menuBarTodaySummary = DashboardSummary()
+            menuBarWeekSummary = DashboardSummary()
+            menuBarHeatmapMetrics = []
+            menuBarWeekTopWords = []
+            menuBarShareTopWords = []
             statusNotice = "已清空首页输入统计数据"
         } catch {
             statusNotice = error.localizedDescription
@@ -293,6 +400,9 @@ final class PulseStore {
             try? await Task.sleep(for: .seconds(1.5))
             guard !Task.isCancelled else { return }
             await self?.reloadDashboard()
+            if self?.settings.menuBarPanelEnabled == true {
+                await self?.reloadMenuBarStats()
+            }
         }
     }
 

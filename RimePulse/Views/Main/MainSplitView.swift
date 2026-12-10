@@ -20,8 +20,8 @@ struct MainSplitView: View {
             }
         }
         .task {
-            await store.refreshDirectory()
-            await pulseStore.start()
+            await store.ensureLoaded()
+            await pulseStore.ensureStarted()
         }
     }
 

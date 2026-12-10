@@ -14,6 +14,9 @@ final class AppSettings {
         static let customDisplayNames = "customDisplayNames"
         static let pulseEnabled = "pulseEnabled"
         static let dashboardStatsEnabled = "dashboardStatsEnabled"
+        static let menuBarPanelEnabled = "menuBarPanelEnabled"
+        static let menuBarTranslucency = "menuBarTranslucency"
+        static let dailyCharGoal = "dailyCharGoal"
         static let chineseCaptureEnabled = "chineseCaptureEnabled"
         static let englishCaptureEnabled = "englishCaptureEnabled"
         static let candidateThreshold = "candidateThreshold"
@@ -60,6 +63,21 @@ final class AppSettings {
     /// 首页输入统计功能开关（关闭后停止记录速度/全量词频，并隐藏左侧「首页」导航）
     var dashboardStatsEnabled: Bool {
         didSet { UserDefaults.standard.set(dashboardStatsEnabled, forKey: Keys.dashboardStatsEnabled) }
+    }
+
+    /// 菜单栏数据看板面板开关（开启后展示深色曜石多标签看板，关闭后退回极简快捷菜单）
+    var menuBarPanelEnabled: Bool {
+        didSet { UserDefaults.standard.set(menuBarPanelEnabled, forKey: Keys.menuBarPanelEnabled) }
+    }
+
+    /// 菜单栏面板背景通透度（0.20 深邃熏黑 ~ 0.85 极透琉璃，默认 0.62 高透光）
+    var menuBarTranslucency: Double {
+        didSet { UserDefaults.standard.set(menuBarTranslucency, forKey: Keys.menuBarTranslucency) }
+    }
+
+    /// 每日输入字数目标（用于菜单栏看板「今日目标」圆环进度计算，默认 3000 字）
+    var dailyCharGoal: Int {
+        didSet { UserDefaults.standard.set(dailyCharGoal, forKey: Keys.dailyCharGoal) }
     }
 
     /// 通道 1：中文上屏日志监听开关
@@ -137,6 +155,14 @@ final class AppSettings {
 
         self.pulseEnabled = defaults.object(forKey: Keys.pulseEnabled) as? Bool ?? true
         self.dashboardStatsEnabled = defaults.object(forKey: Keys.dashboardStatsEnabled) as? Bool ?? true
+        self.menuBarPanelEnabled = defaults.object(forKey: Keys.menuBarPanelEnabled) as? Bool ?? true
+        if let savedTranslucency = defaults.object(forKey: Keys.menuBarTranslucency) as? Double {
+            self.menuBarTranslucency = min(0.88, max(0.15, savedTranslucency))
+        } else {
+            self.menuBarTranslucency = 0.62
+        }
+        let savedGoal = defaults.integer(forKey: Keys.dailyCharGoal)
+        self.dailyCharGoal = savedGoal >= 500 ? savedGoal : 3_000
         self.chineseCaptureEnabled = defaults.object(forKey: Keys.chineseCaptureEnabled) as? Bool ?? true
         self.englishCaptureEnabled = defaults.object(forKey: Keys.englishCaptureEnabled) as? Bool ?? true
         let savedThreshold = defaults.integer(forKey: Keys.candidateThreshold)
