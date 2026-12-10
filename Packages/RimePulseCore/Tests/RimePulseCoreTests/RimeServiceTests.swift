@@ -154,5 +154,16 @@ struct RimeServiceTests {
         #expect(loc2[0].displayLabel == "英文词库")
 
         #expect(index.locations(forWord: "未收录词").isEmpty)
+
+        // 验证词库结构与分组词条摘要统计
+        let groupedSummary = index.summary(forFileName: "user.dict.yaml")
+        #expect(groupedSummary?.isGrouped == true)
+        #expect(groupedSummary?.totalWordCount == 1)
+        #expect(groupedSummary?.groups.first?.name == "开发术语")
+        #expect(groupedSummary?.groups.first?.wordCount == 1)
+
+        let normalSummary = index.summary(forFileName: "en.dict.yaml")
+        #expect(normalSummary?.isGrouped == false)
+        #expect(normalSummary?.totalWordCount == 1)
     }
 }

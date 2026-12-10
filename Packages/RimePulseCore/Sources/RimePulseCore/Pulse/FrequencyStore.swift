@@ -588,6 +588,75 @@ public actor FrequencyStore {
         return results
     }
 
+    /// 一次性查询今日、近 7 天、近 30 天、近 365 天四个时间跨度的累计输入字数
+    public func fetchInputHorizonOverview(now: Date = Date()) throws -> InputHorizonOverview {
+        guard let db,
+              let dayKey = startDayKey(days: 1, now: now),
+              let weekKey = startDayKey(days: 7, now: now),
+              let monthKey = startDayKey(days: 30, now: now),
+              let yearKey = startDayKey(days: 365, now: now) else {
+            return InputHorizonOverview()
+        }
+
+        let sql = """
+        SELECT COALESCE(SUM(CASE WHEN day >= ? THEN char_count ELSE 0 END), 0),
+               COALESCE(SUM(CASE WHEN day >= ? THEN char_count ELSE 0 END), 0),
+               COALESCE(SUM(CASE WHEN day >= ? THEN char_count ELSE 0 END), 0),
+               COALESCE(SUM(char_count), 0)
+        FROM input_daily_metrics
+        WHERE day >= ?;
+        """
+
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
+            throw makeSQLiteError(db)
+        }
+        defer { sqlite3_finalize(stmt) }
+
+        sqlite3_bind_text(stmt, 1, dayKey, -1, Self.sqliteTransient)
+        sqlite3_bind_text(stmt, 2, weekKey, -1, Self.sqliteTransient)
+        sqlite3_bind_text(stmt, 3, monthKey, -1, Self.sqliteTransient)
+        sqlite3_bind_text(stmt, 4, yearKey, -1, Self.sqliteTransient)
+
+        guard sqlite3_step(stmt) == SQLITE_ROW else {
+            return InputHorizonOverview()
+        }
+        return InputHorizonOverview(
+            dayChars: Int(sqlite3_column_int64(stmt, 0)),
+            weekChars: Int(sqlite3_column_int64(stmt, 1)),
+            monthChars: Int(sqlite3_column_int64(stmt, 2)),
+            yearChars: Int(sqlite3_column_int64(stmt, 3))
+        )
+    }
+
+    /// 查询候选新词池各状态数量汇总（用于计算新词处理率）
+    public func fetchCandidateStatusSummary(minCount: Int = 3) throws -> CandidateStatusSummary {
+        guard let db else { return CandidateStatusSummary() }
+
+        let sql = """
+        SELECT COALESCE(SUM(CASE WHEN status = 'active' AND count >= ? THEN 1 ELSE 0 END), 0),
+               COALESCE(SUM(CASE WHEN status = 'added' THEN 1 ELSE 0 END), 0),
+               COALESCE(SUM(CASE WHEN status = 'ignored' THEN 1 ELSE 0 END), 0)
+        FROM candidates;
+        """
+
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
+            throw makeSQLiteError(db)
+        }
+        defer { sqlite3_finalize(stmt) }
+        sqlite3_bind_int(stmt, 1, Int32(max(1, minCount)))
+
+        guard sqlite3_step(stmt) == SQLITE_ROW else {
+            return CandidateStatusSummary()
+        }
+        return CandidateStatusSummary(
+            activeCount: Int(sqlite3_column_int64(stmt, 0)),
+            addedCount: Int(sqlite3_column_int64(stmt, 1)),
+            ignoredCount: Int(sqlite3_column_int64(stmt, 2))
+        )
+    }
+
     private func startDayKey(days: Int?, now: Date) -> String? {
         guard let days, days > 0 else { return nil }
         let calendar = Calendar(identifier: .gregorian)

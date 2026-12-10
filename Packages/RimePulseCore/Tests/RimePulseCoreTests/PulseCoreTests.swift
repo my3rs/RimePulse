@@ -213,4 +213,44 @@ struct PulseCoreTests {
         #expect(afterClear.totalChars == 0)
         #expect(try await store.fetchTopFrequentWords(days: nil, limit: 10, now: today).isEmpty)
     }
+
+    @Test("菜单栏看板聚合查询：多时间跨度字数概览、新词处理率与紧凑数字格式化")
+    func menuBarHorizonAndCandidateSummary() async throws {
+        let store = try FrequencyStore(path: ":memory:")
+        let today = Date(timeIntervalSince1970: 1_735_689_600) // 2025-01-01
+
+        // 分别写入今日、3 天前、20 天前、120 天前的输入量
+        try await store.recordInputActivity(words: ["今日词"], charCount: 400, wordCount: 10, activeSeconds: 120, peakCPM: 180, at: today)
+        try await store.recordInputActivity(words: ["本周词"], charCount: 600, wordCount: 15, activeSeconds: 180, peakCPM: 160, at: today.addingTimeInterval(-3 * 86_400))
+        try await store.recordInputActivity(words: ["本月词"], charCount: 2_000, wordCount: 50, activeSeconds: 600, peakCPM: 150, at: today.addingTimeInterval(-20 * 86_400))
+        try await store.recordInputActivity(words: ["本年词"], charCount: 7_000, wordCount: 140, activeSeconds: 1_800, peakCPM: 170, at: today.addingTimeInterval(-120 * 86_400))
+
+        let horizon = try await store.fetchInputHorizonOverview(now: today)
+        #expect(horizon.dayChars == 400)
+        #expect(horizon.weekChars == 1_000)
+        #expect(horizon.monthChars == 3_000)
+        #expect(horizon.yearChars == 10_000)
+
+        // 候选词状态统计：1 条待处理达标、1 条已加词、1 条已忽略、1 条未达阈值
+        try await store.recordBatch([
+            ("新词甲", .chinese), ("新词甲", .chinese), ("新词甲", .chinese),
+            ("新词乙", .chinese), ("新词乙", .chinese), ("新词乙", .chinese),
+            ("噪音丙", .english), ("噪音丙", .english), ("噪音丙", .english),
+            ("低频丁", .chinese)
+        ], at: today)
+        try await store.markStatus(word: "新词乙", status: .added)
+        try await store.markStatus(word: "噪音丙", status: .ignored)
+
+        let statusSummary = try await store.fetchCandidateStatusSummary(minCount: 3)
+        #expect(statusSummary.activeCount == 1)
+        #expect(statusSummary.addedCount == 1)
+        #expect(statusSummary.ignoredCount == 1)
+        #expect(abs(statusSummary.processedRatio - (2.0 / 3.0)) < 0.001)
+
+        // 紧凑格式化校验
+        #expect(CompactCountFormatter.format(850) == "850")
+        #expect(CompactCountFormatter.format(2_620) == "2.6K")
+        #expect(CompactCountFormatter.format(10_000) == "10K")
+        #expect(CompactCountFormatter.format(1_947_000) == "1.9M")
+    }
 }

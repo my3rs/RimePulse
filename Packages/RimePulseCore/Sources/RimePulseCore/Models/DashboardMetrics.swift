@@ -103,6 +103,76 @@ public struct FrequentWordStat: Identifiable, Equatable, Sendable {
     }
 }
 
+/// 多时间跨度输入字数概览（对应菜单栏看板 1天 / 1周 / 1月 / 1年 四列指标）
+public struct InputHorizonOverview: Equatable, Sendable {
+    public let dayChars: Int
+    public let weekChars: Int
+    public let monthChars: Int
+    public let yearChars: Int
+
+    public init(
+        dayChars: Int = 0,
+        weekChars: Int = 0,
+        monthChars: Int = 0,
+        yearChars: Int = 0
+    ) {
+        self.dayChars = dayChars
+        self.weekChars = weekChars
+        self.monthChars = monthChars
+        self.yearChars = yearChars
+    }
+}
+
+/// 候选新词处理状态汇总（用于计算新词养护转化率）
+public struct CandidateStatusSummary: Equatable, Sendable {
+    public let activeCount: Int
+    public let addedCount: Int
+    public let ignoredCount: Int
+
+    /// 已处理词条数（已加入词库 + 已忽略）
+    public var processedCount: Int {
+        addedCount + ignoredCount
+    }
+
+    /// 候选池总词条数
+    public var totalCount: Int {
+        activeCount + addedCount + ignoredCount
+    }
+
+    /// 处理完成率（0.0 ~ 1.0；无待办积压时为 1.0）
+    public var processedRatio: Double {
+        guard totalCount > 0 else { return 1.0 }
+        return Double(processedCount) / Double(totalCount)
+    }
+
+    public init(activeCount: Int = 0, addedCount: Int = 0, ignoredCount: Int = 0) {
+        self.activeCount = activeCount
+        self.addedCount = addedCount
+        self.ignoredCount = ignoredCount
+    }
+}
+
+/// 紧凑数量格式化工具（如 2620 -> "2.6K"，1947000 -> "1.9M"）
+public enum CompactCountFormatter {
+    public static func format(_ count: Int) -> String {
+        let clamped = max(0, count)
+        let value = Double(clamped)
+        if value >= 1_000_000_000 {
+            return trimTrailingZero(String(format: "%.1f", value / 1_000_000_000)) + "B"
+        } else if value >= 1_000_000 {
+            return trimTrailingZero(String(format: "%.1f", value / 1_000_000)) + "M"
+        } else if value >= 1_000 {
+            return trimTrailingZero(String(format: "%.1f", value / 1_000)) + "K"
+        } else {
+            return "\(clamped)"
+        }
+    }
+
+    private static func trimTrailingZero(_ text: String) -> String {
+        text.hasSuffix(".0") ? String(text.dropLast(2)) : text
+    }
+}
+
 /// 实时输入速度与有效活跃时长计算器
 /// - 连续输入间隔 <= 5 秒累加真实间隔；超过 5 秒视为停顿，仅给当前输入按字数估算基础时长，避免挂机拉低平均速度
 /// - 峰值速度使用 10 秒滑动窗口计算（至少覆盖 2 秒且 >= 4 字符才计入峰值，防止单瞬间虚高）

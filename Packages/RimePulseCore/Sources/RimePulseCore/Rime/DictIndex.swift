@@ -48,10 +48,38 @@ public struct WordLocation: Identifiable, Equatable, Hashable, Sendable {
     }
 }
 
+/// 单个词库的结构与词条统计摘要（供菜单栏词库胶囊页零磁盘开销即时展示）
+public struct DictSummary: Equatable, Sendable {
+    public struct GroupStat: Identifiable, Equatable, Sendable {
+        public var id: String { name }
+        public let name: String
+        public let wordCount: Int
+
+        public init(name: String, wordCount: Int) {
+            self.name = name
+            self.wordCount = wordCount
+        }
+    }
+
+    public let fileName: String
+    public let totalWordCount: Int
+    public let isGrouped: Bool
+    public let groups: [GroupStat]
+
+    public init(fileName: String, totalWordCount: Int, isGrouped: Bool, groups: [GroupStat]) {
+        self.fileName = fileName
+        self.totalWordCount = totalWordCount
+        self.isGrouped = isGrouped
+        self.groups = groups
+    }
+}
+
 /// 全词库内存索引：支持跨词库同码预览、已知词判定与词条归属（词库/分组）反查
 public struct DictIndex: Sendable {
     /// 全词库已收录词条集合
     public let knownWords: Set<String>
+    /// 按文件名索引的单表结构摘要
+    private let summaryMap: [String: DictSummary]
     /// 按编码聚合的同码映射表
     private let codeMap: [String: [CodeMatch]]
     /// 按词条聚合的归属位置映射表（词条 -> 所在词库及分组列表）
@@ -61,6 +89,7 @@ public struct DictIndex: Sendable {
 
     public init(dicts: [(info: DictFileInfo, dict: RimeDict)]) {
         var words = Set<String>()
+        var summaries: [String: DictSummary] = [:]
         var codes: [String: [CodeMatch]] = [:]
         var locations: [String: [WordLocation]] = [:]
         var lowerLocations: [String: [WordLocation]] = [:]
@@ -95,10 +124,25 @@ public struct DictIndex: Sendable {
         for item in dicts {
             switch item.dict.body {
             case .normal(let entries):
+                summaries[item.info.fileName] = DictSummary(
+                    fileName: item.info.fileName,
+                    totalWordCount: entries.count,
+                    isGrouped: false,
+                    groups: []
+                )
                 for entry in entries {
                     indexEntry(entry, info: item.info, groupName: nil)
                 }
             case .grouped(let groups):
+                let groupStats = groups.map {
+                    DictSummary.GroupStat(name: $0.name, wordCount: $0.words.count)
+                }
+                summaries[item.info.fileName] = DictSummary(
+                    fileName: item.info.fileName,
+                    totalWordCount: groups.reduce(0) { $0 + $1.words.count },
+                    isGrouped: true,
+                    groups: groupStats
+                )
                 for group in groups {
                     for entry in group.words {
                         indexEntry(entry, info: item.info, groupName: group.name)
@@ -108,9 +152,15 @@ public struct DictIndex: Sendable {
         }
 
         self.knownWords = words
+        self.summaryMap = summaries
         self.codeMap = codes
         self.locationMap = locations
         self.lowercasedLocationMap = lowerLocations
+    }
+
+    /// 获取指定词库文件的词条与分组摘要
+    public func summary(forFileName fileName: String) -> DictSummary? {
+        summaryMap[fileName]
     }
 
     /// 查询与指定编码完全相同的所有跨词库词条
