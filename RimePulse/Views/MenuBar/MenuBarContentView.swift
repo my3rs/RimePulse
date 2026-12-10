@@ -1,14 +1,34 @@
 import AppKit
 import SwiftUI
 
-/// 菜单栏常驻弹窗：保持极简，仅提供核心快捷操作
+/// 菜单栏常驻弹窗入口：根据偏好设置在「深色琉璃数据看板面板」与「经典极简快捷菜单」之间切换
 struct MenuBarContentView: View {
     @Environment(DictWorkspaceStore.self) private var store
     @Environment(PulseStore.self) private var pulseStore
     @Environment(AppSettings.self) private var settings
     @Environment(\.openWindow) private var openWindow
 
+    @State private var hostBackdropKind: MenuBarWindowGlassConfigurator.HostBackdropKind = .none
+
     var body: some View {
+        Group {
+            if settings.menuBarPanelEnabled {
+                MenuBarDashboardPanelView(hostBackdropKind: hostBackdropKind)
+            } else {
+                classicCompactMenu
+            }
+        }
+        .background(
+            MenuBarWindowGlassConfigurator(
+                isGlassPanel: settings.menuBarPanelEnabled,
+                translucency: settings.menuBarTranslucency,
+                hostBackdropKind: $hostBackdropKind
+            )
+        )
+        .applyMenuBarContainerBackground(isGlassPanel: settings.menuBarPanelEnabled)
+    }
+
+    private var classicCompactMenu: some View {
         VStack(spacing: 2) {
             MenuBarRowButton("打开主窗口", systemImage: "macwindow") {
                 AppDelegate.activateMainApp()
@@ -43,6 +63,10 @@ struct MenuBarContentView: View {
         }
         .padding(8)
         .frame(width: 220)
+        .task {
+            await store.ensureLoaded()
+            await pulseStore.ensureStarted()
+        }
     }
 }
 
